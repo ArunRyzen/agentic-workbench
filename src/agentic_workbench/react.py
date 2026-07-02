@@ -17,16 +17,31 @@ from agentic_workbench.tools import ToolRegistry
 def run_react(
     *, task: str, registry: ToolRegistry, policy: Policy, max_steps: int = 8
 ) -> AgentResult:
-    """Run the agent until the policy finishes or the step budget is exhausted."""
+    """Run the agent until the policy finishes or the step budget is exhausted.
+
+    The whole ReAct pattern lives in this one small loop. Each pass makes three moves:
+
+    1. THINK   — ask the policy (the "brain") what to do next.
+    2. ACT     — run whatever tools it asked for.
+    3. OBSERVE — record the results in `history`, so the next THINK can see them.
+
+    `max_steps` is the STEP BUDGET: the loop runs at most this many times, so a confused
+    agent can never spin forever (and, with a paid API, never burn money forever either).
+    """
     history: list[Step] = []
-    for step_no in range(1, max_steps + 1):
+    for step_no in range(1, max_steps + 1):  # <- the step budget: at most `max_steps` laps
+        # THINK: the policy looks at the task + everything observed so far and decides.
         decision = policy.decide(task, history)
         if decision.is_final:
+            # The policy chose to answer instead of using tools — we're done.
             return AgentResult(
                 task=task, answer=decision.finish or "", steps=step_no, transcript=history
             )
-        # Execute every requested tool (the model may call several in one step), collect results.
+        # ACT: execute every requested tool (the model may call several in one step).
         results = [registry.execute(call) for call in decision.tool_calls]
+        # OBSERVE: append what happened to the history; the next loop iteration feeds it
+        # back to the policy, which is how the agent "sees" its tools' output.
         history.append(Step(tool_calls=decision.tool_calls, results=results))
 
+    # Budget exhausted without a final answer — fail loudly rather than loop forever.
     raise MaxStepsError(f"Agent did not finish within {max_steps} steps.")

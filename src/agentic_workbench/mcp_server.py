@@ -12,7 +12,10 @@ from mcp.server.fastmcp import FastMCP
 
 from agentic_workbench.tools import calculator, knowledge_search, word_count
 
-# FastMCP infers each tool's JSON schema from the function's type hints + docstring.
+# This is where the MCP server DECLARES ITS TOOLS. Each `server.tool()(func)` line publishes
+# one plain Python function to any MCP client; FastMCP infers the tool's JSON schema from the
+# function's type hints and its docstring (which becomes the tool's description).
+# To expose a new tool over MCP, add one more line like these.
 server = FastMCP("agentic-workbench")
 server.tool()(calculator)
 server.tool()(knowledge_search)

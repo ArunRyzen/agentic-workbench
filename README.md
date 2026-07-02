@@ -14,11 +14,15 @@ server + client. Fully testable offline with a scripted policy — no keys, no s
 ## ⚡ Quick Start
 
 ```bash
-git clone https://github.com/Arunops700/agentic-workbench.git && cd agentic-workbench
+git clone https://github.com/ArunRyzen/agentic-workbench.git && cd agentic-workbench
 uv sync --extra dev          # installs everything — no API keys needed
 uv run agent run "what is 12 * (3 + 4)?"     # the agent picks the calculator tool
 ```
-*Runs fully offline (heuristic policy).* Add `ANTHROPIC_API_KEY` to `.env` for real Claude tool-use.
+*Runs fully offline (heuristic policy).* Add a free `GEMINI_API_KEY` to `.env` for real LLM
+tool-use — see [Live mode](#live-mode-real-llm-tool-use).
+
+New to the codebase? Start with the beginner-friendly
+[**code walkthrough**](docs/code-walkthrough.md) — a plain-English, file-by-file tour.
 
 ---
 
@@ -51,7 +55,7 @@ flowchart LR
       R -->|finish| E([answer])
     end
     P{{Policy}} -.-> R
-    P --- AN[Anthropic tool-use]
+    P --- AN[Gemini / Anthropic<br/>tool-use]
     P --- SC[Scripted / Heuristic<br/>offline]
     TR[(Tool Registry)] -.-> A
     TR -.-> MCP[MCP Server<br/>FastMCP]
@@ -60,26 +64,38 @@ flowchart LR
 ```
 
 The **`Policy`** (the brain) is a swappable seam: `ScriptedPolicy` for deterministic tests,
-`HeuristicPolicy` for offline demos, `AnthropicPolicy` for real Claude tool-use. The same
+`HeuristicPolicy` for offline demos, `GeminiPolicy` (Google Gemini function-calling — works with
+a free key) or `AnthropicPolicy` (Claude tool-use) for real LLM decisions. The same
 **`ToolRegistry`** feeds the agent *and* the MCP server, so there's one source of truth for tools.
 Full reasoning in [`docs/architecture.md`](docs/architecture.md).
 
 ## Tech stack
 
-`Python 3.12` · `LangGraph` · `MCP (FastMCP)` · `Anthropic` (tool-use) · `Pydantic v2` ·
-`FastAPI` · `Typer` · `uv` · `ruff` · `mypy` · `pytest` · `Docker` · `GitHub Actions`
+`Python 3.12` · `LangGraph` · `MCP (FastMCP)` · `Gemini (google-genai)` · `Anthropic` ·
+`Pydantic v2` · `FastAPI` · `Typer` · `uv` · `ruff` · `mypy` · `pytest` · `Docker` ·
+`GitHub Actions`
 
 ## Setup
 
 ```bash
-git clone https://github.com/Arunops700/agentic-workbench.git
+git clone https://github.com/ArunRyzen/agentic-workbench.git
 cd agentic-workbench
 uv sync --extra dev
 cp .env.example .env     # optional — runs offline with the heuristic policy if no key
 ```
 
-Add `ANTHROPIC_API_KEY` (and keep `POLICY=anthropic`) for real Claude tool-use decisions; otherwise
-the offline `HeuristicPolicy` drives the same loop so everything runs end to end.
+### Live mode (real LLM tool-use)
+
+The easiest way is **Gemini** — the key is free:
+
+1. Get a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (no credit card).
+2. Put it in `.env`: `GEMINI_API_KEY=your-key-here`
+3. Run the agent as usual — with `POLICY=auto` (the default) it now uses `gemini-2.5-flash`
+   for real function-calling decisions.
+
+Alternatively, set `ANTHROPIC_API_KEY` for Claude tool-use (used when no Gemini key is set, or
+when you force `POLICY=anthropic`). With no key at all, the offline `HeuristicPolicy` drives the
+same loop so everything still runs end to end.
 
 ## Usage
 
@@ -126,9 +142,10 @@ print(agent.run("what is 2**10?").answer)
 ```bash
 uv run ruff check . && uv run mypy . && uv run pytest
 ```
-18 tests, **fully offline** — the `ScriptedPolicy` makes the agent deterministic, so we test the
-loop, memory, tools, MCP registration, and API with no keys, no network, no spend. That testability
-*is* the design point. CI runs lint + type-check + tests on every push.
+26 tests, **fully offline** — the `ScriptedPolicy` makes the agent deterministic, and
+`GeminiPolicy` is tested against a mocked client, so we test the loop, memory, tools, policies,
+MCP registration, and API with no keys, no network, no spend. That testability *is* the design
+point. CI runs lint + type-check + tests on every push.
 
 ## Deployment
 
@@ -144,8 +161,9 @@ docker run -p 8000:8000 --env-file .env agentic-workbench
 - Use the deployed RAG service (Milestone 2) as the `knowledge_search` tool.
 
 ## Learn more
+- [`docs/code-walkthrough.md`](docs/code-walkthrough.md) — **start here**: a beginner-friendly, file-by-file tour of the code
 - [`docs/architecture.md`](docs/architecture.md) · [`docs/interview-questions.md`](docs/interview-questions.md) · [`docs/lessons-learned.md`](docs/lessons-learned.md)
 
 ## License
 
-[MIT](LICENSE) · Part of my [AI_Engineer](https://github.com/Arunops700/AI_Engineer) portfolio (Milestone 3).
+[MIT](LICENSE) · Part of my [AI_Engineer](https://github.com/ArunRyzen/AI_Engineer) portfolio (Milestone 3).

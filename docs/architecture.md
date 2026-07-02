@@ -22,15 +22,15 @@ Agents are notoriously hard to test because they call an LLM. We isolate the LLM
 protocol (`decide(task, history) -> Decision`). Then:
 - `ScriptedPolicy` returns a fixed sequence → **deterministic agents in tests**, no network, no spend.
 - `HeuristicPolicy` → an offline rules-based brain so demos run with zero setup.
-- `AnthropicPolicy` → real Claude tool-use.
+- `GeminiPolicy` / `AnthropicPolicy` → real LLM tool-use (Gemini works with a free API key).
 
-The loop, memory, and guardrails are identical across all three, so they're tested once with the
+The loop, memory, and guardrails are identical across all four, so they're tested once with the
 scripted policy and trusted everywhere. **This testability is the central design point.**
 
 ### 2. One `ToolRegistry` feeds both the agent and the MCP server
 A `Tool` couples a name + description + JSON schema (what the model sees) to a Python callable. The
 registry **executes safely** — exceptions become `is_error` results the model can recover from, never
-crashes the loop. The *same* registry is rendered into Anthropic tool schemas for the agent and
+crashes the loop. The *same* registry is rendered into Gemini function declarations / Anthropic tool schemas for the agent and
 registered on the MCP server, so tools have a single source of truth.
 
 ### 3. From-scratch ReAct *and* LangGraph — on purpose

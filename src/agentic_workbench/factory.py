@@ -1,25 +1,34 @@
 """Composition root: build a policy and agent from settings.
 
-Falls back to the offline heuristic policy when no key is configured, so the agent runs end to end
-with zero setup.
+This is the only place that decides *which* brain drives the agent. Preference order:
+Gemini (free API key) -> Anthropic -> the offline heuristic. Falling back to the heuristic when
+no key is configured means the agent always runs end to end with zero setup.
 """
 
 from __future__ import annotations
 
 from agentic_workbench.config import Settings
 from agentic_workbench.graph import LangGraphAgent
-from agentic_workbench.policy import AnthropicPolicy, HeuristicPolicy, Policy
+from agentic_workbench.policy import AnthropicPolicy, GeminiPolicy, HeuristicPolicy, Policy
 from agentic_workbench.tools import ToolRegistry, default_registry
 
 
 def build_policy(settings: Settings, registry: ToolRegistry) -> Policy:
-    if settings.policy == "anthropic" and settings.anthropic_api_key:
+    # Prefer Gemini whenever a GEMINI_API_KEY is set (POLICY=auto or POLICY=gemini).
+    if settings.policy in ("auto", "gemini") and settings.gemini_api_key:
+        return GeminiPolicy(
+            registry=registry,
+            model=settings.gemini_model,
+            api_key=settings.gemini_api_key,
+        )
+    if settings.policy in ("auto", "anthropic") and settings.anthropic_api_key:
         return AnthropicPolicy(
             registry=registry,
             model=settings.anthropic_model,
             max_tokens=settings.max_tokens,
             api_key=settings.anthropic_api_key,
         )
+    # No key (or POLICY=heuristic): stay offline with the rules-based policy.
     return HeuristicPolicy()
 
 

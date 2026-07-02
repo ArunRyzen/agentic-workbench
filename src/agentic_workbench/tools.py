@@ -23,6 +23,12 @@ from agentic_workbench.models import ToolCall, ToolResult
 
 @dataclass(frozen=True, slots=True)
 class Tool:
+    """One tool = what the model *sees* (name/description/schema) + what actually *runs* (func).
+
+    The description matters more than you'd think: it's the only hint the model gets about when
+    to use the tool, so write it like you're explaining the tool to a new teammate.
+    """
+
     name: str
     description: str
     parameters: dict  # JSON schema for the arguments object
@@ -30,12 +36,16 @@ class Tool:
 
 
 class ToolRegistry:
+    """A phone book of tools: the policy looks up tools by name, the loop executes them here."""
+
     def __init__(self, tools: list[Tool] | None = None) -> None:
         self._tools: dict[str, Tool] = {}
         for tool in tools or []:
             self.register(tool)
 
     def register(self, tool: Tool) -> None:
+        # Registering is just "add to the dict" — that's all it takes to give the agent a new
+        # ability. See docs/code-walkthrough.md for a step-by-step "add your own tool" recipe.
         self._tools[tool.name] = tool
 
     def get(self, name: str) -> Tool | None:
@@ -58,10 +68,20 @@ class ToolRegistry:
         except Exception as exc:  # surfaced to the model so it can try again
             return ToolResult(id=call.id, name=call.name, output=f"Error: {exc}", is_error=True)
 
+    # The same tools, rendered in each provider's wire format. Only the key names differ —
+    # every provider wants the same three things: a name, a description, and a JSON schema.
+
     def to_anthropic_tools(self) -> list[dict]:
-        """Render tools in the Anthropic tool-use schema."""
+        """Render tools in the Anthropic tool-use schema (`input_schema` key)."""
         return [
             {"name": t.name, "description": t.description, "input_schema": t.parameters}
+            for t in self._tools.values()
+        ]
+
+    def to_gemini_tools(self) -> list[dict]:
+        """Render tools as Gemini function declarations (`parameters` key)."""
+        return [
+            {"name": t.name, "description": t.description, "parameters": t.parameters}
             for t in self._tools.values()
         ]
 
@@ -129,9 +149,16 @@ def word_count(text: str) -> str:
 
 
 def default_registry() -> ToolRegistry:
-    """The standard tool set, shared by the agents and the MCP server."""
+    """The standard tool set, shared by the agents and the MCP server.
+
+    This is where tools get *registered* — i.e. handed to the agent. To add your own tool,
+    write a small function above, then append one more `Tool(...)` entry to this list
+    (copy the `calculator` entry and change the four fields). That's the whole process.
+    """
     return ToolRegistry(
         [
+            # Each entry pairs the model-facing contract (name, description, JSON schema of
+            # arguments) with the Python function that actually runs.
             Tool(
                 name="calculator",
                 description="Evaluate a basic arithmetic expression like '2 * (3 + 4)'.",

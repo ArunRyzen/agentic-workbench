@@ -275,7 +275,9 @@ followed by an `=== AI RESPONSE ===` block (what it decided), and every ACT/OBSE
 results. It goes to **stderr** (so it never mixes with the agent's answer), works offline with
 the heuristic policy — no API key needed — and never prints your keys. PowerShell:
 `$env:LLM_DEBUG="1"; uv run agent run "what is 12 * (3 + 4)?"` (undo with
-`Remove-Item Env:LLM_DEBUG`).
+`Remove-Item Env:LLM_DEBUG`). You can also set `LLM_DEBUG=1` in the project's `.env` file,
+but the real environment variable — when set at all, even to `0` — always takes precedence
+over `.env`.
 
 ### The step budget
 

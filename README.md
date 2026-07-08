@@ -122,9 +122,17 @@ what history the policy saw, which tools were offered, what it decided, and each
 it's fed back — the THINK → ACT → OBSERVE cycle, live. It works **fully offline** (the heuristic
 policy is logged the same way as Gemini/Claude), and API keys are never printed.
 
+There are two ways to flip the switch:
+
 ```powershell
+# 1) The environment variable (one-off; always wins over .env — even $env:LLM_DEBUG="0")
 $env:LLM_DEBUG="1"; uv run agent run "what is 12 * (3 + 4)?"
 Remove-Item Env:LLM_DEBUG    # turn it back off
+```
+
+```dotenv
+# 2) Or put it in the project's .env file (used only when the env var is unset)
+LLM_DEBUG=1
 ```
 
 ```

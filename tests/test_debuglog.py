@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from agentic_workbench.debuglog import debug_enabled, log_block
@@ -30,11 +32,45 @@ def test_debug_enabled_reads_the_env_var(
     monkeypatch: pytest.MonkeyPatch, value: str, expected: bool
 ) -> None:
     monkeypatch.setenv("LLM_DEBUG", value)
+    debug_enabled.cache_clear()
     assert debug_enabled() is expected
 
 
-def test_debug_disabled_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_debug_disabled_when_unset(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # chdir to an empty tmp dir so a developer's real `.env` can't turn debug on here.
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("LLM_DEBUG", raising=False)
+    debug_enabled.cache_clear()
+    assert debug_enabled() is False
+
+
+# ---------------------------------------------------------------------------
+# The `.env` fallback (env var wins; `.env` is only read when the var is unset)
+# ---------------------------------------------------------------------------
+
+
+def test_env_file_enables_debug(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("LLM_DEBUG=1\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("LLM_DEBUG", raising=False)  # no env var -> fall back to .env
+    debug_enabled.cache_clear()
+    assert debug_enabled() is True
+
+
+def test_env_var_beats_env_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("LLM_DEBUG=1\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LLM_DEBUG", "0")  # the real env var wins, even when it says "off"
+    debug_enabled.cache_clear()
+    assert debug_enabled() is False
+
+
+def test_disabled_when_neither_env_var_nor_env_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)  # empty dir: no .env here
+    monkeypatch.delenv("LLM_DEBUG", raising=False)
+    debug_enabled.cache_clear()
     assert debug_enabled() is False
 
 
@@ -44,9 +80,12 @@ def test_debug_disabled_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_agent_run_is_silent_when_unset(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
+    # chdir to an empty tmp dir so a developer's real `.env` can't turn debug on here.
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("LLM_DEBUG", raising=False)
+    debug_enabled.cache_clear()
     _run_offline()
     assert capsys.readouterr().err == ""
 
@@ -55,6 +94,7 @@ def test_agent_run_is_silent_when_set_to_zero(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("LLM_DEBUG", "0")
+    debug_enabled.cache_clear()
     _run_offline()
     assert capsys.readouterr().err == ""
 
@@ -68,6 +108,7 @@ def test_heuristic_run_traces_think_act_observe(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("LLM_DEBUG", "1")
+    debug_enabled.cache_clear()
     _run_offline()
     err = capsys.readouterr().err
 
@@ -91,6 +132,7 @@ def test_scripted_policy_traces_too(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("LLM_DEBUG", "1")
+    debug_enabled.cache_clear()
     run_react(
         task="add 2 and 2",
         registry=default_registry(),
@@ -106,6 +148,7 @@ def test_langgraph_engine_traces_tool_results(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("LLM_DEBUG", "1")
+    debug_enabled.cache_clear()
     agent = LangGraphAgent(
         registry=default_registry(), policy=ScriptedPolicy([calc("10 / 2"), finish("It is 5.")])
     )
@@ -125,6 +168,7 @@ def test_long_fields_are_truncated(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("LLM_DEBUG", "1")
+    debug_enabled.cache_clear()
     log_block("AI REQUEST (step 1, test)", history="x" * 5000)
     err = capsys.readouterr().err
     assert "... [truncated]" in err

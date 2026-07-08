@@ -115,6 +115,32 @@ uv run uvicorn agentic_workbench.api:app --reload
 # POST /run {"task": "..."}   GET /tools   GET /health
 ```
 
+### Peek behind the curtain (`LLM_DEBUG`)
+
+Want to *watch* the ReAct loop think? Set `LLM_DEBUG=1` and every step is printed to stderr:
+what history the policy saw, which tools were offered, what it decided, and each tool result as
+it's fed back — the THINK → ACT → OBSERVE cycle, live. It works **fully offline** (the heuristic
+policy is logged the same way as Gemini/Claude), and API keys are never printed.
+
+```powershell
+$env:LLM_DEBUG="1"; uv run agent run "what is 12 * (3 + 4)?"
+Remove-Item Env:LLM_DEBUG    # turn it back off
+```
+
+```
+=== AI REQUEST (step 1, offline heuristic policy) ===
+history: user: 'what is 12 * (3 + 4)?'
+tools offered: calculator, knowledge_search, word_count
+=====================================================
+=== AI RESPONSE (step 1) ===
+decision: call calculator({'expression': '12 * (3 + 4)'})
+============================
+=== TOOL RESULT (step 1) ===
+tool: calculator
+output: 84.0
+============================
+```
+
 **Library**
 ```python
 from agentic_workbench.config import load_settings

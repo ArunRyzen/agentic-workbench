@@ -29,6 +29,7 @@ in the repo is packaging around that loop.
 | The policy "brains" (Scripted / Heuristic / Gemini / Anthropic) | `src/agentic_workbench/policy.py` | One class per brain |
 | Which brain gets picked at runtime | `src/agentic_workbench/factory.py` | `build_policy()` |
 | The data shapes (ToolCall, Decision, ...) | `src/agentic_workbench/models.py` | |
+| The `LLM_DEBUG` learning trace (watch the loop think) | `src/agentic_workbench/debuglog.py` (the printer) + the `_log_request`/`_log_response` calls in `policy.py` and the `TOOL RESULT` blocks in `react.py` / `graph.py` | Set `LLM_DEBUG=1` |
 | The CLI commands (`agent run`, ...) | `src/agentic_workbench/cli.py` | |
 | The HTTP API (`POST /run`) | `src/agentic_workbench/api.py` | |
 | Error types | `src/agentic_workbench/errors.py` | |
@@ -187,7 +188,9 @@ class Policy(Protocol):
 
 Anything with that method can drive the agent. That is the repo's most important design
 decision ("the policy seam"): the loop doesn't know or care whether the brain is a script,
-a regex, or a live LLM. Four brains are provided:
+a regex, or a live LLM. It's also where the `LLM_DEBUG` trace hooks in: every `decide()`
+call logs what the brain saw and what it chose (see the [`LLM_DEBUG` section](#watch-it-happen-llm_debug1)
+under `react.py`). Four brains are provided:
 
 - **`ScriptedPolicy`** — you hand it a pre-written list of decisions and it plays them
   back one per step. Sounds useless — it's the star of the test suite, because it makes
@@ -260,6 +263,19 @@ The three ReAct moments, in words:
 2. **ACT** — `registry.execute(call)` for each requested call: the tools actually run.
 3. **OBSERVE** — `history.append(...)`: the results are written down. On the next lap,
    THINK sees them — that feedback is what makes it an agent rather than a one-shot prompt.
+
+### Watch it happen: `LLM_DEBUG=1`
+
+You don't have to imagine the three moments — you can watch them. Set the `LLM_DEBUG`
+environment variable to `1` and rerun any task: every THINK is printed as an
+`=== AI REQUEST ===` block (the exact history the brain saw, plus the tools it was offered)
+followed by an `=== AI RESPONSE ===` block (what it decided), and every ACT/OBSERVE prints an
+`=== TOOL RESULT ===` block as the observation is fed back. The printing lives in the tiny
+`debuglog.py`; the policies log the THINK side, and `react.py` / `graph.py` log the tool
+results. It goes to **stderr** (so it never mixes with the agent's answer), works offline with
+the heuristic policy — no API key needed — and never prints your keys. PowerShell:
+`$env:LLM_DEBUG="1"; uv run agent run "what is 12 * (3 + 4)?"` (undo with
+`Remove-Item Env:LLM_DEBUG`).
 
 ### The step budget
 

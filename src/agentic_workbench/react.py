@@ -8,6 +8,7 @@ budget**: without it, a confused agent loops forever and burns money. The LangGr
 
 from __future__ import annotations
 
+from agentic_workbench.debuglog import debug_enabled, log_block
 from agentic_workbench.errors import MaxStepsError
 from agentic_workbench.models import AgentResult, Step
 from agentic_workbench.policy import Policy
@@ -41,6 +42,11 @@ def run_react(
         results = [registry.execute(call) for call in decision.tool_calls]
         # OBSERVE: append what happened to the history; the next loop iteration feeds it
         # back to the policy, which is how the agent "sees" its tools' output.
+        # (With LLM_DEBUG=1 each result is also printed, completing the THINK -> ACT -> OBSERVE
+        # trace: the policy logs THINK, this logs what the ACT produced and OBSERVE feeds back.)
+        if debug_enabled():
+            for result in results:
+                log_block(f"TOOL RESULT (step {step_no})", tool=result.name, output=result.output)
         history.append(Step(tool_calls=decision.tool_calls, results=results))
 
     # Budget exhausted without a final answer — fail loudly rather than loop forever.

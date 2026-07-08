@@ -13,11 +13,55 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from agentic_workbench.debuglog import debug_enabled, log_block
 from agentic_workbench.errors import PolicyError
 from agentic_workbench.models import Decision, Step, ToolCall
 
 if TYPE_CHECKING:
     from agentic_workbench.tools import ToolRegistry
+
+# ---------------------------------------------------------------------------
+# LLM_DEBUG: making THINK visible
+# ---------------------------------------------------------------------------
+# Every policy's `decide()` is the THINK moment of the ReAct loop. With `LLM_DEBUG=1` set, each
+# call logs an "AI REQUEST" block (what the brain was shown: the history so far and the tools on
+# offer) and an "AI RESPONSE" block (what it decided). The blocks go to stderr via `debuglog.py`
+# and never include API keys.
+
+
+def _history_text(task: str, history: list[Step]) -> str:
+    """Render the conversation the policy sees as one readable line per turn."""
+    turns = [f"user: {task!r}"]
+    for step in history:
+        for call in step.tool_calls:
+            turns.append(f"assistant: call {call.name}({call.args})")
+        for result in step.results:
+            label = "tool error" if result.is_error else "tool result"
+            turns.append(f"{label} [{result.name}]: {result.output}")
+    return " | ".join(turns)
+
+
+def _decision_text(decision: Decision) -> str:
+    """Render a Decision the way a learner reads it: a final answer, or the tool calls."""
+    if decision.is_final:
+        return f"final answer: {decision.finish!r}"
+    return ", ".join(f"call {c.name}({c.args})" for c in decision.tool_calls)
+
+
+def _log_request(step: int, brain: str, task: str, history: list[Step], tools: str) -> None:
+    if not debug_enabled():
+        return
+    log_block(
+        f"AI REQUEST (step {step}, {brain})",
+        history=_history_text(task, history),
+        tools_offered=tools,
+    )
+
+
+def _log_response(step: int, decision: Decision) -> None:
+    if not debug_enabled():
+        return
+    log_block(f"AI RESPONSE (step {step})", decision=_decision_text(decision))
 
 
 class Policy(Protocol):
@@ -38,17 +82,37 @@ class ScriptedPolicy:
         self._decisions = decisions
 
     def decide(self, task: str, history: list[Step]) -> Decision:
+        step = len(history) + 1
+        _log_request(step, "offline scripted policy", task, history, "(scripted - none offered)")
         idx = len(history)
         if idx < len(self._decisions):
-            return self._decisions[idx]
-        # Ran off the end of the script — finish to avoid an infinite loop.
-        return Decision(finish="(scripted policy exhausted)")
+            decision = self._decisions[idx]
+        else:
+            # Ran off the end of the script — finish to avoid an infinite loop.
+            decision = Decision(finish="(scripted policy exhausted)")
+        _log_response(step, decision)
+        return decision
 
 
 class HeuristicPolicy:
     """A rules-based offline policy: one tool call, then summarize. No API key required."""
 
     def decide(self, task: str, history: list[Step]) -> Decision:
+        # The debug logging wraps the real decision, so with LLM_DEBUG=1 you can watch this
+        # offline brain "think" exactly like the live LLM policies do — no API key needed.
+        step = len(history) + 1
+        _log_request(
+            step,
+            "offline heuristic policy",
+            task,
+            history,
+            "calculator, knowledge_search, word_count",
+        )
+        decision = self._choose(task, history)
+        _log_response(step, decision)
+        return decision
+
+    def _choose(self, task: str, history: list[Step]) -> Decision:
         if history:  # we already ran a tool; answer from its result
             last = history[-1].results[-1].output if history[-1].results else ""
             return Decision(finish=f"Result: {last}")
@@ -120,6 +184,15 @@ class AnthropicPolicy:
     def decide(self, task: str, history: list[Step]) -> Decision:
         import anthropic
 
+        # LLM_DEBUG: log what we're about to show Claude (history + tools), never the API key.
+        step = len(history) + 1
+        _log_request(
+            step,
+            f"anthropic/{self._model}",
+            task,
+            history,
+            ", ".join(self._registry.names),
+        )
         try:
             response = anthropic.Anthropic(api_key=self._api_key).messages.create(
                 model=self._model,
@@ -137,9 +210,12 @@ class AnthropicPolicy:
             if b.type == "tool_use"
         ]
         if tool_calls:
-            return Decision(tool_calls=tool_calls)
-        text = "".join(b.text for b in response.content if b.type == "text")
-        return Decision(finish=text or "(no answer)")
+            decision = Decision(tool_calls=tool_calls)
+        else:
+            text = "".join(b.text for b in response.content if b.type == "text")
+            decision = Decision(finish=text or "(no answer)")
+        _log_response(step, decision)
+        return decision
 
 
 class GeminiPolicy:
@@ -199,6 +275,15 @@ class GeminiPolicy:
         from google.genai import errors as genai_errors
         from google.genai import types
 
+        # LLM_DEBUG: log what we're about to show Gemini (history + tools), never the API key.
+        step = len(history) + 1
+        _log_request(
+            step,
+            f"gemini/{self._model}",
+            task,
+            history,
+            ", ".join(self._registry.names),
+        )
         config = types.GenerateContentConfig(
             system_instruction=_SYSTEM,
             # Declare our registry's tools so the model knows what it can call.
@@ -230,5 +315,8 @@ class GeminiPolicy:
             elif text:
                 texts.append(text)
         if tool_calls:
-            return Decision(tool_calls=tool_calls)
-        return Decision(finish="".join(texts) or "(no answer)")
+            decision = Decision(tool_calls=tool_calls)
+        else:
+            decision = Decision(finish="".join(texts) or "(no answer)")
+        _log_response(step, decision)
+        return decision

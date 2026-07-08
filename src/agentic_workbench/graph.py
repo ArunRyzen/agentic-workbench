@@ -18,6 +18,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
+from agentic_workbench.debuglog import debug_enabled, log_block
 from agentic_workbench.models import AgentResult, Step, ToolCall
 from agentic_workbench.policy import Policy
 from agentic_workbench.tools import ToolRegistry
@@ -66,6 +67,11 @@ class LangGraphAgent:
         # The ACT node — run the pending tools and write the observations into `history`.
         pending = state["pending"]
         results = [self._registry.execute(call) for call in pending]
+        # LLM_DEBUG: show each observation as it's fed back (the policy logs the THINK side).
+        if debug_enabled():
+            step_no = len(state["history"]) + 1
+            for result in results:
+                log_block(f"TOOL RESULT (step {step_no})", tool=result.name, output=result.output)
         return {"history": [Step(tool_calls=pending, results=results)], "pending": []}
 
     @staticmethod

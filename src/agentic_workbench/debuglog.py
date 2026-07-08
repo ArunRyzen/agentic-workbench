@@ -57,7 +57,7 @@ def debug_enabled() -> bool:
         from dotenv import dotenv_values
     except ImportError:
         return False
-    file_value = dotenv_values(".env").get("LLM_DEBUG")
+    file_value = dotenv_values(".env", encoding="utf-8-sig").get("LLM_DEBUG")
     return _is_truthy(file_value) if file_value is not None else False
 
 
